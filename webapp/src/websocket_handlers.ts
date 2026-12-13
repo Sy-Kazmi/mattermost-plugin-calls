@@ -35,6 +35,7 @@ import {
     incomingCallOnChannel,
     loadCallState,
     loadProfilesByIdsIfMissing,
+    moveCurrentCallToChannel,
     removeIncomingCallNotification,
     setDMCalleeAnsweredAt,
     userLeft,
@@ -50,6 +51,8 @@ import {
     REACTION_TIMEOUT_IN_REACTION_STREAM,
 } from 'src/constants';
 import {
+    CallInviteData,
+    CallMovedData,
     HostControlNotice,
     HostControlNoticeType,
 } from 'src/types/types';
@@ -175,6 +178,31 @@ export function handleCallStart(store: Store, ev: WebSocketMessage<CallStartData
         // the call that started is not the call we're currently in.
         store.dispatch(incomingCallOnChannel(channelID, callID, ev.data.owner_id, ev.data.start_at));
     }
+}
+
+// handleCallInvite rings the current user, who was invited into an ongoing call.
+export function handleCallInvite(store: Store, ev: WebSocketMessage<CallInviteData>) {
+    const channelID = ev.data.channelID || ev.broadcast.channel_id;
+    logInfo(`call_invite: callID=${ev.data.call_id}, channelID=${channelID}`);
+
+    if (channelIDForCurrentCall(store.getState()) === channelID) {
+        return;
+    }
+
+    store.dispatch(incomingCallOnChannel(channelID, ev.data.call_id, ev.data.inviter_id, ev.data.start_at, true));
+}
+
+// handleCallMoved moves the current user to the group message a DM/GM call
+// continues in after people were added to it.
+export function handleCallMoved(store: Store, ev: WebSocketMessage<CallMovedData>) {
+    const fromChannelID = ev.data.channelID || ev.broadcast.channel_id;
+    logInfo(`call_moved: from=${fromChannelID}, to=${ev.data.new_channel_id}`);
+
+    if (channelIDForCurrentCall(store.getState()) !== fromChannelID) {
+        return;
+    }
+
+    store.dispatch(moveCurrentCallToChannel(ev.data.new_channel_id));
 }
 
 // NOTE: it's important this function is kept synchronous in order to guarantee the order of

@@ -173,7 +173,32 @@ export type CallActions = {
 
 export enum ChannelType {
     DM,
-    GM
+    GM,
+    Channel,
+}
+
+// Sent to a user who was invited into an ongoing call.
+export type CallInviteData = {
+    channelID: string;
+    call_id: string;
+    inviter_id: string;
+    start_at: number;
+}
+
+// Sent to the participants of a DM/GM call that moved to a new group message
+// because people were added to it.
+export type CallMovedData = {
+    channelID: string;
+    call_id: string;
+    new_channel_id: string;
+    mover_id: string;
+}
+
+export type InviteToCallResponse = {
+    channel_id: string;
+    moved: boolean;
+    invited_user_ids: string[];
+    added_user_ids: string[];
 }
 
 export type IncomingCallNotification = {

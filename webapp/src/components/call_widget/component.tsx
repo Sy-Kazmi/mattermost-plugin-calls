@@ -2487,6 +2487,7 @@ export default class CallWidget extends React.PureComponent<Props, State> {
                             currentSession={this.props.currentSession}
                             screenSharingSession={this.props.screenSharingSession}
                             callID={this.props.channel.id}
+                            channel={this.props.channel}
                             onRemove={this.onRemove}
                         />
                     }

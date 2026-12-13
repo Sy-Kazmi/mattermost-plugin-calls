@@ -6,11 +6,11 @@ import {CallsConfig, CallState, CallsVersionInfo} from '@mattermost/calls-common
 import {ClientError} from '@mattermost/client';
 import {Channel} from '@mattermost/types/channels';
 import {UserTypes} from 'mattermost-redux/action_types';
-import {getChannel as loadChannel} from 'mattermost-redux/actions/channels';
+import {getChannel as loadChannel, getChannelMember as loadChannelMember} from 'mattermost-redux/actions/channels';
 import {bindClientFunc} from 'mattermost-redux/actions/helpers';
 import {getThread as fetchThread} from 'mattermost-redux/actions/threads';
 import {getProfilesByIds as getProfilesByIdsAction} from 'mattermost-redux/actions/users';
-import {getChannel} from 'mattermost-redux/selectors/entities/channels';
+import {getChannel, getMyChannelMember} from 'mattermost-redux/selectors/entities/channels';
 import {getCurrentTeamId} from 'mattermost-redux/selectors/entities/teams';
 import {getThread} from 'mattermost-redux/selectors/entities/threads';
 import {getCurrentUserId, getUser, isCurrentUserSystemAdmin} from 'mattermost-redux/selectors/entities/users';
@@ -34,11 +34,14 @@ import {
     numSessionsInCallInChannel,
     ringingForCall,
 } from 'src/selectors';
-import {CallsStats, ChannelType} from 'src/types/types';
+import {CallsStats, ChannelType, InviteToCallResponse} from 'src/types/types';
 import {
+    getCallsClient,
+    getCallsWindow,
     getPluginPath,
     getSessionsMapFromSessions,
     getUserIDsForSessions,
+    isDesktopApp,
     isDMChannel,
     isGMChannel,
     notificationsStopRinging,
@@ -354,20 +357,50 @@ export const displayGenericErrorModal = (title: MessageDescriptor, message: Mess
     };
 };
 
-export function incomingCallOnChannel(channelID: string, callID: string, callerID: string, startAt: number) {
+// Channels the current user is moving a call to. A call starting there must
+// not ring this user since they are about to join it.
+const movingCallToChannels = new Set<string>();
+
+export function setMovingCallToChannel(channelID: string, moving: boolean) {
+    if (moving) {
+        movingCallToChannels.add(channelID);
+    } else {
+        movingCallToChannels.delete(channelID);
+    }
+}
+
+// incomingCallOnChannel shows the incoming call notification. Calls ring on
+// their own only in DMs/GMs; an explicit invite (isInvite) rings in any channel,
+// even if the user dismissed an earlier notification for that call.
+export function incomingCallOnChannel(channelID: string, callID: string, callerID: string, startAt: number, isInvite = false) {
     return async (dispatch: DispatchFunc, getState: GetStateFunc) => {
+        if (movingCallToChannels.has(channelID)) {
+            return;
+        }
+
         let channel: Channel | undefined = getChannel(getState(), channelID);
         if (!channel) {
             const res = await dispatch(loadChannel(channelID));
             channel = res.data;
         }
 
-        if (!channel || !(isDMChannel(channel) || isGMChannel(channel))) {
+        if (!channel) {
             return;
         }
 
-        if (callDismissedNotification(getState(), channelID)) {
+        const isGroupOrDirect = isDMChannel(channel) || isGMChannel(channel);
+        if (!isGroupOrDirect && !isInvite) {
             return;
+        }
+
+        if (!isInvite && callDismissedNotification(getState(), channelID)) {
+            return;
+        }
+
+        // Someone just added to the channel may not have their membership loaded
+        // yet: ringing and notification settings are read from it.
+        if (isInvite && !getMyChannelMember(getState(), channelID)) {
+            await dispatch(loadChannelMember(channelID, getCurrentUserId(getState())));
         }
 
         if (incomingCalls(getState()).findIndex((ic) => ic.callID === callID) >= 0) {
@@ -393,11 +426,55 @@ export function incomingCallOnChannel(channelID: string, callID: string, callerI
                 channelID,
                 callerID,
                 startAt,
-                type: isDMChannel(channel) ? ChannelType.DM : ChannelType.GM,
+                type: getIncomingCallChannelType(channel),
             },
         });
     };
 }
+
+const getIncomingCallChannelType = (channel: Channel) => {
+    if (isDMChannel(channel)) {
+        return ChannelType.DM;
+    }
+    if (isGMChannel(channel)) {
+        return ChannelType.GM;
+    }
+    return ChannelType.Channel;
+};
+
+const MOVING_CALL_RING_SUPPRESSION_MS = 30000;
+
+// moveCurrentCallToChannel leaves the current call and joins (or starts) the
+// call in toChannelID. Used when people were added to a DM/GM call, which
+// continues in a new group message.
+export const moveCurrentCallToChannel = (toChannelID: string): ActionFuncAsync => {
+    return async (dispatch: DispatchFunc, getState: GetStateFunc) => {
+        setMovingCallToChannel(toChannelID, true);
+        setTimeout(() => setMovingCallToChannel(toChannelID, false), MOVING_CALL_RING_SUPPRESSION_MS);
+
+        if (!getChannel(getState(), toChannelID)) {
+            await dispatch(loadChannel(toChannelID));
+        }
+
+        // The desktop app's global widget owns the call client.
+        if (isDesktopApp() && !getCallsClient() && window.desktopAPI?.sendJoinCallRequest) {
+            window.desktopAPI.sendJoinCallRequest(toChannelID);
+            return {};
+        }
+
+        const win = getCallsWindow();
+        win.callsClient?.disconnect();
+        win.postMessage({type: 'connectCall', channelID: toChannelID}, win.origin);
+        return {};
+    };
+};
+
+export const inviteToCall = async (callID: string, userIDs: string[]) => {
+    return RestClient.fetch<InviteToCallResponse>(
+        `${getPluginPath()}/calls/${callID}/invite`,
+        {method: 'post', body: JSON.stringify({user_ids: userIDs})},
+    );
+};
 
 export const userLeft = (channelID: string, userID: string, sessionID: string) => {
     return (dispatch: DispatchFunc, getState: GetStateFunc) => {
