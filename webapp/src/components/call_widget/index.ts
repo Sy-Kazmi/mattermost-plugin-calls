@@ -95,7 +95,7 @@ const mapStateToProps = (state: GlobalState) => {
         clientConnecting: clientConnecting(state),
         callThreadID,
         recordingsEnabled: recordingsEnabled(state),
-        enableVideo: callsConfig(state).EnableVideo && isDMChannel(channel),
+        enableVideo: callsConfig(state).EnableVideo,
         connectedDMUser,
         otherSessions: sessionsForOtherUsersInCall(state),
         isAdmin: isCurrentUserSystemAdmin(state),

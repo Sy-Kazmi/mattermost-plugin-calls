@@ -168,7 +168,6 @@ import {
     getUserIDsForSessions,
     getWSConnectionURL,
     isCallsPopOut,
-    isDMChannel,
     logClientEnvironment,
     playSound,
     sendDesktopEvent,
@@ -728,7 +727,7 @@ export default class Plugin {
                     enableAV1: callsConfig(state).EnableAV1,
                     dcSignaling: callsConfig(state).EnableDCSignaling,
                     dcLocking: hasDCSignalingLockSupport(callsVersionInfo(state)),
-                    enableVideo: callsConfig(state).EnableVideo && isDMChannel(channel),
+                    enableVideo: callsConfig(state).EnableVideo,
                 });
                 window.currentCallData = {...CurrentCallDataDefault};
 

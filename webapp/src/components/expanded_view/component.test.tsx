@@ -161,6 +161,7 @@ describe('ExpandedView', () => {
             getAudioDevices: () => ({inputs: [], outputs: []}),
             getVideoDevices: () => [],
             getRemoteVideoStream: () => null,
+            getRemoteVideoStreams: () => ({}),
             localVideoStream: null,
 
             // A joined client has its audio track; without it the audio permissions banner takes priority.
@@ -207,7 +208,7 @@ describe('ExpandedView', () => {
     test('releasing push-to-talk after focus moves into an editor still mutes', () => {
         const unmute = jest.fn();
         const mute = jest.fn();
-        Object.assign(window.callsClient as object, {unmute, mute, getAudioDevices: () => ({inputs: [], outputs: []}), getVideoDevices: () => [], getRemoteVideoStream: () => null});
+        Object.assign(window.callsClient as object, {unmute, mute, getAudioDevices: () => ({inputs: [], outputs: []}), getVideoDevices: () => [], getRemoteVideoStream: () => null, getRemoteVideoStreams: () => ({})});
         renderExpandedView([stubSession('session-1', 'user-id')], {}, true);
 
         const space = {key: ' ', code: 'Space', bubbles: true};
@@ -309,5 +310,99 @@ describe('isActiveElementInteractable', () => {
         el.focus();
 
         expect(isActiveElementInteractable()).toBe(false);
+    });
+});
+
+describe('ExpandedView group video', () => {
+    const channelID = 'channel-id';
+    const third = {id: 'user-3', username: 'third', first_name: 'First3', last_name: 'Last3', roles: ''} as UserProfile;
+    const groupProfiles = {'user-id': caller, [calleeID]: callee, 'user-3': third};
+    const channel = {id: channelID, team_id: 'team-id', name: 'town-square', display_name: 'Town Square', type: 'O'} as Channel;
+
+    const renderGroupView = (sessions: UserSessionState[]) => render(
+        <Provider
+            store={mockStore({
+                'plugins-com.mattermost.calls': {
+                    ...basePluginState,
+                    calls: {[channelID]: {ID: callID, channelID, ownerID: 'user-id', startAt: 0, threadID: ''}},
+                    sessions: {[channelID]: Object.fromEntries(sessions.map((s) => [s.session_id, s]))},
+                    callsConfig: {...CallsConfigDefault, EnableVideo: true},
+                },
+                entities: {
+                    channels: {channels: {[channelID]: channel}},
+                    users: {currentUserId: 'user-id', profiles: groupProfiles},
+                },
+            })}
+        >
+            <RawIntlProvider value={intl}>
+                <WebSocketProvider.Provider value={null as unknown as WebSocketClient}>
+                    <ExpandedView
+                        {...props}
+                        channel={channel}
+                        channelDisplayName={channel.display_name}
+                        connectedDMUser={undefined}
+                        profiles={groupProfiles}
+                        sessions={sessions}
+                        currentSession={sessions.find((s) => s.user_id === 'user-id')}
+                        otherSessions={sessions.filter((s) => s.user_id !== 'user-id')}
+                        isDMCalling={false}
+                    />
+                </WebSocketProvider.Provider>
+            </RawIntlProvider>
+        </Provider>,
+    );
+
+    const sessions = [
+        stubSession('session-1', 'user-id', true),
+        stubSession('session-2', calleeID, true),
+        stubSession('session-3', 'user-3'),
+    ];
+
+    beforeEach(() => {
+        window.callsClient = {
+            disconnect: jest.fn(),
+            channelID,
+            getSessionID: () => 'session-1',
+            getRemoteVoiceTracks: () => [],
+            getRemoteScreenStream: () => null,
+            getLocalScreenStream: () => null,
+            getAudioDevices: () => ({inputs: [], outputs: []}),
+            getVideoDevices: () => [],
+            getRemoteVideoStream: () => null,
+            getRemoteVideoStreams: () => ({}),
+            localVideoStream: null,
+            audioTrack: {},
+            on: jest.fn(),
+            off: jest.fn(),
+        } as unknown as (typeof window)['callsClient'];
+    });
+
+    afterEach(() => {
+        window.callsClient = undefined;
+    });
+
+    test('speaker view shows the participant with a camera large and everyone else in the strip', () => {
+        renderGroupView(sessions);
+
+        expect(screen.queryByTestId('calls-popout-participants-grid')).not.toBeInTheDocument();
+
+        // One large tile (the other participant with video) plus the strip: self and the third user.
+        expect(screen.getAllByTestId('calls-popout-group-video-other')).toHaveLength(2);
+        expect(screen.getAllByTestId('calls-popout-group-video-self')).toHaveLength(1);
+    });
+
+    test('grid view shows a tile for every participant', () => {
+        renderGroupView(sessions);
+
+        fireEvent.click(screen.getByRole('button', {name: 'Switch to grid view'}));
+
+        const grid = screen.getByTestId('calls-popout-group-video-grid');
+        expect(within(grid).getAllByTestId(/calls-popout-group-video-/)).toHaveLength(3);
+    });
+
+    test('with every camera off the participants grid is shown', () => {
+        renderGroupView(sessions.map((s) => ({...s, video: false})));
+
+        expect(screen.getByTestId('calls-popout-participants-grid')).toBeInTheDocument();
     });
 });

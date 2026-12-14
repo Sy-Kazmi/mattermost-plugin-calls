@@ -142,6 +142,7 @@ interface State {
     screenStream: MediaStream | null,
     selfVideoStream: MediaStream | null,
     otherVideoStream: MediaStream | null,
+    remoteVideoStreams: Record<string, MediaStream>,
     showParticipantsList: boolean,
     showAddPeople: boolean,
     showLiveCaptions: boolean,
@@ -297,6 +298,7 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
             screenStream: null,
             selfVideoStream: null,
             otherVideoStream: null,
+            remoteVideoStreams: {},
             showParticipantsList: false,
             showAddPeople: false,
             showLiveCaptions: false,
@@ -712,10 +714,11 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
                 selfVideoStream: stream,
             });
         });
-        callsClient.on('remoteVideoStream', (stream: MediaStream) => {
-            this.setState({
+        callsClient.on('remoteVideoStream', (stream: MediaStream, senderSessionID?: string) => {
+            this.setState((prev) => ({
                 otherVideoStream: stream,
-            });
+                remoteVideoStreams: senderSessionID ? {...prev.remoteVideoStreams, [senderSessionID]: stream} : prev.remoteVideoStreams,
+            }));
         });
         callsClient.on('devicechange', (audioDevices: MediaDevices, videoDevices: MediaDeviceInfo[]) => {
             this.setAudioDevices(audioDevices);
@@ -782,6 +785,7 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
             screenStream,
             selfVideoStream,
             otherVideoStream,
+            remoteVideoStreams: callsClient.getRemoteVideoStreams(),
         });
 
         if (window.opener) {
@@ -936,8 +940,111 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
 
     isRingingCallee = () => this.props.isDMCalling && Boolean(this.props.connectedDMUser);
 
+    isGroupVideo = () => !isDMChannel(this.props.channel);
+
+    // getSessionVideoStream returns the camera stream of a call session.
+    getSessionVideoStream = (session: UserSessionState) => {
+        if (session.session_id === this.props.currentSession?.session_id) {
+            return this.state.selfVideoStream;
+        }
+        return this.state.remoteVideoStreams[session.session_id] || null;
+    };
+
+    // getFocusedSession picks the participant shown large in the group speaker
+    // view: someone speaking with their camera on, else anyone with their
+    // camera on, else the first other participant.
+    getFocusedSession = () => {
+        const others = this.props.otherSessions;
+        return others.find((s) => s.video && s.voice) ||
+            others.find((s) => s.video) ||
+            others[0] ||
+            this.props.currentSession;
+    };
+
+    renderGroupVideoProfile = (session: UserSessionState, sizing: {width?: string, aspectRatio?: string}) => {
+        const {formatMessage} = this.props.intl;
+        const profile = this.props.profiles[session.user_id];
+        if (!profile) {
+            return null;
+        }
+        const isSelf = session.session_id === this.props.currentSession?.session_id;
+        return (
+            <VideoProfile
+                key={session.session_id}
+                stream={this.getSessionVideoStream(session)}
+                profile={profile}
+                profileName={isSelf ? `${getUserDisplayName(profile)} ${formatMessage({defaultMessage: '(you)'})}` : getUserDisplayName(profile)}
+                isMuted={!session.unmuted}
+                hasVideo={Boolean(session.video)}
+                isSpeaking={Boolean(session.voice)}
+                mirrorVideo={isSelf && localStorage.getItem(STORAGE_CALLS_MIRROR_VIDEO_KEY) === 'true'}
+                width={sizing.width}
+                aspectRatio={sizing.aspectRatio}
+                testID={isSelf ? 'calls-popout-group-video-self' : 'calls-popout-group-video-other'}
+            />
+        );
+    };
+
+    // renderGroupTopVideoContainer is the strip above the main area in group
+    // calls: everyone but the focused participant, or everyone while a screen
+    // is being shared.
+    renderGroupTopVideoContainer = () => {
+        const focused = this.props.screenSharingSession ? null : this.getFocusedSession();
+        const sessions = this.props.sessions.filter((s) => s.session_id !== focused?.session_id);
+
+        return (
+            <VideoProfilesTopContainer className='calls-popout-top-video-container'>
+                {sessions.map((session) => (
+                    <div
+                        key={session.session_id}
+                        style={{width: '156px', height: '88px', flexShrink: 0}}
+                    >
+                        {this.renderGroupVideoProfile(session, {})}
+                    </div>
+                ))}
+            </VideoProfilesTopContainer>
+        );
+    };
+
+    renderGroupVideoContainer = (shouldRenderTopVideoContainer: boolean) => {
+        const height = `calc(100vh - ${shouldRenderTopVideoContainer ? 220 : 124}px)`;
+
+        if (this.state.viewState === 'speaker') {
+            const focused = this.getFocusedSession();
+            return (
+                <VideoProfilesContainer
+                    className='calls-popout-video-container'
+                    $height={height}
+                >
+                    {focused && this.renderGroupVideoProfile(focused, {aspectRatio: '16/9'})}
+                </VideoProfilesContainer>
+            );
+        }
+
+        const columns = Math.ceil(Math.sqrt(this.props.sessions.length));
+        const rows = Math.ceil(this.props.sessions.length / columns);
+        return (
+            <VideoProfilesContainer
+                className='calls-popout-video-container'
+                $height={height}
+            >
+                <GroupVideoGrid
+                    $columns={columns}
+                    $rows={rows}
+                    data-testid='calls-popout-group-video-grid'
+                >
+                    {this.props.sessions.map((session) => this.renderGroupVideoProfile(session, {width: '100%'}))}
+                </GroupVideoGrid>
+            </VideoProfilesContainer>
+        );
+    };
+
     renderTopVideoContainer = () => {
         const {formatMessage} = this.props.intl;
+
+        if (this.isGroupVideo()) {
+            return this.renderGroupTopVideoContainer();
+        }
 
         // Here we are assuming this only renders in a DM which is the case
         // right now.
@@ -984,6 +1091,12 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
 
     renderVideoContainer = () => {
         const {formatMessage} = this.props.intl;
+
+        if (this.isGroupVideo()) {
+            const shouldRenderTop = this.state.viewState === 'speaker' && this.props.otherSessions.length > 0 &&
+                (Boolean(this.props.currentSession?.video) || this.props.otherSessions.some((s) => s.video));
+            return this.renderGroupVideoContainer(shouldRenderTop);
+        }
 
         // Here we are assuming this only renders in a DM which is the case
         // right now.
@@ -1437,7 +1550,7 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
                         style={this.style.controls}
                     >
                         <div style={{flex: '1', display: 'flex', justifyContent: 'flex-start'}}>
-                            {!isDMChannel(this.props.channel) && (
+                            {(
                                 <ControlsButton
                                     id='calls-popout-participants-button'
                                     ariaLabel={participantsText}
@@ -1953,9 +2066,20 @@ const StyledDropdownMenu = styled(DropdownMenu)`
 const VideoProfilesTopContainer = styled.div`
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
     gap: 8px;
     padding: 0px 20px 8px 20px;
+    max-width: 100%;
+    overflow-x: auto;
+`;
+
+const GroupVideoGrid = styled.div<{$columns: number, $rows: number}>`
+    display: grid;
+    grid-template-columns: repeat(${({$columns}) => $columns}, minmax(0, 1fr));
+    grid-template-rows: repeat(${({$rows}) => $rows}, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+    height: 100%;
 `;
 
 const VideoProfilesContainer = styled.div<{$height: string}>`

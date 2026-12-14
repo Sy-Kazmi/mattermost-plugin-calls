@@ -59,6 +59,10 @@ export default class CallsClient extends EventEmitter {
     private remoteScreenTrack: MediaStreamTrack | null = null;
     private remoteVoiceTracks: MediaStreamTrack[];
     private remoteVideoTracks: MediaStreamTrack[];
+
+    // Latest remote video track for each sender session, so group calls can
+    // show every participant's camera.
+    private remoteVideoTracksBySession: Map<string, MediaStreamTrack>;
     public currentAudioInputDevice: MediaDeviceInfo | null = null;
     public currentAudioOutputDevice: MediaDeviceInfo | null = null;
     public currentVideoInputDevice: MediaDeviceInfo | null = null;
@@ -106,6 +110,7 @@ export default class CallsClient extends EventEmitter {
         this.streams = [];
         this.remoteVoiceTracks = [];
         this.remoteVideoTracks = [];
+        this.remoteVideoTracksBySession = new Map();
         this.stream = null;
         this.audioDevices = {inputs: [], outputs: []};
         this.videoDevices = [];
@@ -622,8 +627,11 @@ export default class CallsClient extends EventEmitter {
                 if (videoTracks.length > 0) {
                     if (trackInfo?.type === 'video') {
                         logDebug('received video track, emitting as remoteVideoStream');
-                        this.emit('remoteVideoStream', remoteStream);
                         this.remoteVideoTracks.push(videoTracks[0]);
+                        if (trackInfo.sender_id) {
+                            this.remoteVideoTracksBySession.set(trackInfo.sender_id, videoTracks[0]);
+                        }
+                        this.emit('remoteVideoStream', remoteStream, trackInfo.sender_id);
                     } else if (trackInfo?.type === 'screen') {
                         logDebug('received screen track, emitting as remoteScreenStream');
                         this.emit('remoteScreenStream', remoteStream);
@@ -977,6 +985,18 @@ export default class CallsClient extends EventEmitter {
             return null;
         }
         return new MediaStream([this.remoteVideoTracks[this.remoteVideoTracks.length - 1]]);
+    }
+
+    // getRemoteVideoStreams returns the live remote video stream of each
+    // sender, keyed by session ID.
+    public getRemoteVideoStreams(): Record<string, MediaStream> {
+        const streams: Record<string, MediaStream> = {};
+        for (const [sessionID, track] of this.remoteVideoTracksBySession) {
+            if (track.readyState === 'live') {
+                streams[sessionID] = new MediaStream([track]);
+            }
+        }
+        return streams;
     }
 
     public getRemoteVoiceTracks(): MediaStreamTrack[] {
