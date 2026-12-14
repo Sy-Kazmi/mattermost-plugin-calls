@@ -837,6 +837,9 @@ func (p *Plugin) handleJoin(userID, connID, authSessionID string, joinData calls
 				"owner_id":  state.Call.OwnerID,
 				"host_id":   state.Call.GetHostID(),
 			}, &WebSocketBroadcast{ChannelID: channelID, ReliableClusterSend: true})
+
+			// Ring the people invited while the call was moving here from a DM/GM.
+			p.sendPendingInvites(channelID, &state.Call)
 		}
 
 		if !p.isBot(userID) && channel.Type == model.ChannelTypeDirect {

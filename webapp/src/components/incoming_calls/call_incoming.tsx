@@ -2,6 +2,7 @@
 // See LICENSE.txt for license information.
 
 import {GlobalState} from '@mattermost/types/store';
+import {getChannel} from 'mattermost-redux/selectors/entities/channels';
 import {
     getUser,
 } from 'mattermost-redux/selectors/entities/users';
@@ -29,6 +30,7 @@ export const CallIncoming = ({call}: Props) => {
     const {formatMessage} = useIntl();
 
     const caller = useSelector((state: GlobalState) => getUser(state, call.callerID));
+    const channel = useSelector((state: GlobalState) => getChannel(state, call.channelID));
 
     const [onDismiss, onJoin] = useDismissJoin(call.channelID, call.callID);
     const [callerName, others] = useGetCallerNameAndOthers(call, 2);
@@ -54,6 +56,17 @@ export const CallIncoming = ({call}: Props) => {
                     b: (text: React.ReactNode) => <b>{text}</b>,
                     callerName,
                     others,
+                }}
+            />
+        );
+    } else if (call.type === ChannelType.Channel) {
+        message = (
+            <FormattedMessage
+                defaultMessage={'<b>{callerName}</b> is inviting you to a call in <b>{channelName}</b>'}
+                values={{
+                    b: (text: React.ReactNode) => <b>{text}</b>,
+                    callerName,
+                    channelName: channel?.display_name,
                 }}
             />
         );

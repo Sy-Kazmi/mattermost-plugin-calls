@@ -178,7 +178,9 @@ import {
 import {
     handleCallEnd,
     handleCallHostChanged,
+    handleCallInvite,
     handleCallJobState,
+    handleCallMoved,
     handleCallStart,
     handleCallState,
     handleCaption,
@@ -262,6 +264,14 @@ export default class Plugin {
 
         registry.registerWebSocketEventHandler(`custom_${pluginId}_call_end`, (ev) => {
             handleCallEnd(store, ev);
+        });
+
+        registry.registerWebSocketEventHandler(`custom_${pluginId}_call_invite`, (ev) => {
+            handleCallInvite(store, ev);
+        });
+
+        registry.registerWebSocketEventHandler(`custom_${pluginId}_call_moved`, (ev) => {
+            handleCallMoved(store, ev);
         });
 
         registry.registerWebSocketEventHandler(`custom_${pluginId}_user_screen_on`, (ev) => {

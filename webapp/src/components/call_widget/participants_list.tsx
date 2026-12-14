@@ -2,12 +2,15 @@
 // See LICENSE.txt for license information.
 
 import {UserSessionState} from '@mattermost/calls-common/lib/types';
+import {Channel} from '@mattermost/types/channels';
 import {UserProfile} from '@mattermost/types/users';
 import {IDMappedObjects} from '@mattermost/types/utilities';
-import React from 'react';
+import React, {useState} from 'react';
 import {useIntl} from 'react-intl';
 import {hostMuteOthers} from 'src/actions';
+import {AddPeoplePanel} from 'src/components/add_people/add_people_panel';
 import {Participant} from 'src/components/call_widget/participant';
+import CompassIcon from 'src/components/icons/compassIcon';
 import MutedIcon from 'src/components/icons/muted_icon';
 import {useHostControls} from 'src/components/use_host_controls';
 import styled from 'styled-components';
@@ -20,6 +23,7 @@ type Props = {
     currentSession?: UserSessionState;
     screenSharingSession?: UserSessionState;
     callID?: string;
+    channel?: Channel;
 };
 
 export const ParticipantsList = ({
@@ -30,8 +34,10 @@ export const ParticipantsList = ({
     currentSession,
     screenSharingSession,
     callID,
+    channel,
 }: Props) => {
     const {formatMessage} = useIntl();
+    const [addingPeople, setAddingPeople] = useState(false);
     const isHost = currentSession?.user_id === callHostID;
     const {hostControlsAvailable} = useHostControls(false, false, isHost);
     const showMuteOthers = hostControlsAvailable && sessions.some((s) => s.unmuted && s.user_id !== currentSession?.user_id);
@@ -51,6 +57,23 @@ export const ParticipantsList = ({
             />
         ));
     };
+
+    if (addingPeople && callID && currentSession) {
+        return (
+            <div
+                id='calls-widget-participants-menu'
+                style={styles.addPeople}
+            >
+                <AddPeoplePanel
+                    callID={callID}
+                    channel={channel}
+                    currentUserID={currentSession.user_id}
+                    participantIDs={sessions.map((s) => s.user_id)}
+                    onClose={() => setAddingPeople(false)}
+                />
+            </div>
+        );
+    }
 
     return (
         <div
@@ -76,6 +99,16 @@ export const ParticipantsList = ({
                             {formatMessage({defaultMessage: 'Mute others'})}
                         </MuteOthersButton>
                     }
+                    {callID && currentSession &&
+                        <HeaderButton
+                            data-testid='calls-widget-add-people'
+                            onClick={() => setAddingPeople(true)}
+                            $first={!showMuteOthers}
+                        >
+                            <CompassIcon icon='account-plus-outline'/>
+                            {formatMessage({defaultMessage: 'Add people'})}
+                        </HeaderButton>
+                    }
                 </li>
                 {renderParticipants()}
             </ul>
@@ -84,6 +117,13 @@ export const ParticipantsList = ({
 };
 
 const styles: Record<string, React.CSSProperties> = ({
+    addPeople: {
+        width: '100%',
+        position: 'relative',
+
+        /* @ts-ignore */
+        appRegion: 'no-drag',
+    },
     participantsList: {
         width: '100%',
         minWidth: 'revert',
@@ -137,4 +177,8 @@ const MuteOthersButton = styled.button`
     i {
         font-size: 14px;
     }
+`;
+
+const HeaderButton = styled(MuteOthersButton)<{$first: boolean}>`
+    margin-left: ${({$first}) => ($first ? 'auto' : '0')};
 `;

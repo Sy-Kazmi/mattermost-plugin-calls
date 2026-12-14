@@ -21,6 +21,7 @@ import {IntlShape} from 'react-intl';
 import {RouteComponentProps} from 'react-router-dom';
 import {hostMuteOthers, hostRemove} from 'src/actions';
 import {VideoInputPermissionsError} from 'src/client';
+import {AddPeoplePanel} from 'src/components/add_people/add_people_panel';
 import Avatar from 'src/components/avatar/avatar';
 import {Badge} from 'src/components/badge';
 import {CallStatusTimer} from 'src/components/call_status_timer';
@@ -142,6 +143,7 @@ interface State {
     selfVideoStream: MediaStream | null,
     otherVideoStream: MediaStream | null,
     showParticipantsList: boolean,
+    showAddPeople: boolean,
     showLiveCaptions: boolean,
     alerts: CallAlertStates,
     removeConfirmation: RemoveConfirmationData | null,
@@ -296,6 +298,7 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
             selfVideoStream: null,
             otherVideoStream: null,
             showParticipantsList: false,
+            showAddPeople: false,
             showLiveCaptions: false,
             alerts: CallAlertStatesDefault,
             removeConfirmation: null,
@@ -1652,6 +1655,15 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
                                         {formatMessage({defaultMessage: 'Mute others'})}
                                     </MuteOthersButton>
                                 }
+                                {this.props.channel && !this.state.showAddPeople &&
+                                    <MuteOthersButton
+                                        data-testid='calls-expanded-add-people'
+                                        onClick={() => this.setState({showAddPeople: true})}
+                                    >
+                                        <CompassIcon icon='account-plus-outline'/>
+                                        {formatMessage({defaultMessage: 'Add people'})}
+                                    </MuteOthersButton>
+                                }
                                 <CloseButton
                                     className='style--none'
                                     onClick={() => this.onParticipantsListToggle()}
@@ -1661,6 +1673,17 @@ export default class ExpandedView extends React.PureComponent<Props, State> {
                                 </CloseButton>
                             </div>
                         </div>
+                        {this.state.showAddPeople && this.props.channel &&
+                            <li style={{padding: '0 16px 8px', listStyle: 'none'}}>
+                                <AddPeoplePanel
+                                    callID={this.props.channel.id}
+                                    channel={this.props.channel}
+                                    currentUserID={this.props.currentUserID}
+                                    participantIDs={this.props.sessions.map((s) => s.user_id)}
+                                    onClose={() => this.setState({showAddPeople: false})}
+                                />
+                            </li>
+                        }
                         {this.renderParticipantsRHSList()}
                     </ul>
                 }

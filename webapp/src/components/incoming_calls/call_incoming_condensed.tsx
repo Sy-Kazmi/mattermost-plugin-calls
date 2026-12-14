@@ -2,6 +2,7 @@
 // See LICENSE.txt for license information.
 
 import {GlobalState} from '@mattermost/types/store';
+import {getChannel} from 'mattermost-redux/selectors/entities/channels';
 import {getUser} from 'mattermost-redux/selectors/entities/users';
 import React, {useEffect, useRef, useState} from 'react';
 import {OverlayTrigger, Tooltip} from 'react-bootstrap';
@@ -31,6 +32,7 @@ export const CallIncomingCondensed = ({call, onWidget = false, joinButtonBorder 
     const {formatMessage} = useIntl();
     const messageRef = useRef<HTMLDivElement>(null);
     const caller = useSelector((state: GlobalState) => getUser(state, call.callerID));
+    const channel = useSelector((state: GlobalState) => getChannel(state, call.channelID));
     const [callerName, others] = useGetCallerNameAndOthers(call, 10);
     const [showTooltip, setShowTooltip] = useState(false);
 
@@ -66,6 +68,19 @@ export const CallIncomingCondensed = ({call, onWidget = false, joinButtonBorder 
             />
         );
         tooltip = formatMessage({defaultMessage: 'Call from {callerName} with {others}'}, {callerName, others});
+    } else if (call.type === ChannelType.Channel) {
+        const channelName = channel?.display_name;
+        message = (
+            <FormattedMessage
+                defaultMessage={'Call from <b>{callerName}</b> in <b>{channelName}</b>'}
+                values={{
+                    b: (text: React.ReactNode) => <b>{text}</b>,
+                    callerName,
+                    channelName,
+                }}
+            />
+        );
+        tooltip = formatMessage({defaultMessage: 'Call from {callerName} in {channelName}'}, {callerName, channelName});
     }
 
     return (
