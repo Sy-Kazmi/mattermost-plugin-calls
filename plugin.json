@@ -80,10 +80,10 @@
           },
           {
             "key": "EnableVideo",
-            "display_name": "Enable video calls in DMs (Experimental)",
+            "display_name": "Enable video in calls (Experimental)",
             "type": "bool",
             "default": false,
-            "help_text": "When set to true, video calls are enabled in direct message channels."
+            "help_text": "When set to true, participants can turn on their camera in calls: direct messages, group messages and channels."
           },
           {
             "key": "LiveKitAPISecret",

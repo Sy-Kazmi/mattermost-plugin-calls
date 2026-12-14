@@ -22,7 +22,7 @@ export default function EnableVideo(props: CustomComponentProps) {
             className='form-group'
         >
             <label className={'control-label ' + leftCol}>
-                {formatMessage({defaultMessage: 'Enable video calls in DMs (Experimental)'})}
+                {formatMessage({defaultMessage: 'Enable video in calls (Experimental)'})}
             </label>
             <div className={rightCol}>
                 <RadioInputLabel $disabled={props.disabled}>
@@ -55,7 +55,7 @@ export default function EnableVideo(props: CustomComponentProps) {
                     data-testid={props.id + 'help-text'}
                     className='help-text'
                 >
-                    {formatMessage({defaultMessage: 'When set to true, video calls are enabled in direct message channels.'})}
+                    {formatMessage({defaultMessage: 'When set to true, participants can turn on their camera in calls: direct messages, group messages and channels.'})}
                 </div>
             </div>
         </div>

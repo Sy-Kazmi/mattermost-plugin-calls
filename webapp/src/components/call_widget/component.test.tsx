@@ -125,6 +125,7 @@ describe('CallWidget', () => {
             getRemoteVoiceTracks: () => [],
             getRemoteScreenStream: () => null,
             getLocalScreenStream: () => null,
+            getRemoteVideoStreams: () => ({}),
             on: jest.fn(),
             off: jest.fn(),
         } as unknown as CallsClient;
@@ -225,6 +226,7 @@ describe('leave button behavior', () => {
             getRemoteVoiceTracks: () => [],
             getRemoteScreenStream: () => null,
             getLocalScreenStream: () => null,
+            getRemoteVideoStreams: () => ({}),
             on: jest.fn(),
             off: jest.fn(),
         } as unknown as (typeof window)['callsClient'];
@@ -411,6 +413,7 @@ describe('DM call presentation', () => {
             getRemoteVoiceTracks: () => [],
             getRemoteScreenStream: () => null,
             getLocalScreenStream: () => null,
+            getRemoteVideoStreams: () => ({}),
             on: jest.fn(),
             off: jest.fn(),
         } as unknown as (typeof window)['callsClient'];
@@ -436,10 +439,10 @@ describe('DM call presentation', () => {
         expect(screen.getByText(/^\d{2}:\d{2}$/)).toBeInTheDocument();
     });
 
-    test('a DM call hides the participants button and the channel name', () => {
+    test('a DM call shows the participants button (for adding people) but hides the channel name', () => {
         renderWidget(dmChannel, [ownSession, calleeSession]);
 
-        expect(screen.queryByRole('button', {name: /participants/i})).not.toBeInTheDocument();
+        expect(screen.getByRole('button', {name: /participants/i})).toBeInTheDocument();
         expect(screen.queryByRole('link', {name: /Other User/})).not.toBeInTheDocument();
     });
 
@@ -580,6 +583,7 @@ describe('DM call presentation with video enabled', () => {
             getRemoteVoiceTracks: () => [],
             getRemoteScreenStream: () => null,
             getLocalScreenStream: () => null,
+            getRemoteVideoStreams: () => ({}),
             on: jest.fn(),
             off: jest.fn(),
         } as unknown as (typeof window)['callsClient'];
@@ -684,5 +688,96 @@ describe('DM call presentation with video enabled', () => {
         expect(screen.getByText('Calling…')).toBeInTheDocument();
         expect(screen.getByText('First2 Last2')).toBeInTheDocument();
         expect(screen.queryByTestId(/^calls-widget-profile-/)).not.toBeInTheDocument();
+    });
+});
+
+describe('channel call with video enabled', () => {
+    const channelID = 'channel-id';
+    const profiles = {
+        'user-id': {id: 'user-id', username: 'me', first_name: 'Me', last_name: '', roles: ''} as UserProfile,
+        'user-2': {id: 'user-2', username: 'two', first_name: 'Two', last_name: '', roles: ''} as UserProfile,
+        'user-3': {id: 'user-3', username: 'three', first_name: 'Three', last_name: '', roles: ''} as UserProfile,
+    };
+    const channel = {id: channelID, team_id: 'team-id', name: 'town-square', display_name: 'Town Square', type: 'O'} as Channel;
+
+    const stubSession = (sessionID: string, userID: string, video = false): UserSessionState => ({
+        session_id: sessionID,
+        user_id: userID,
+        unmuted: false,
+        raised_hand: 0,
+        video,
+    });
+
+    const renderWidget = (sessions: UserSessionState[]) => render(
+        <Provider
+            store={mockStore({
+                'plugins-com.mattermost.calls': {
+                    calls: {[channelID]: {ID: 'call-id', channelID, ownerID: 'user-id', startAt: Date.now(), threadID: ''}},
+                    sessions: {[channelID]: Object.fromEntries(sessions.map((s) => [s.session_id, s]))},
+                    dmCalleeAnsweredAt: {},
+                },
+                entities: {
+                    channels: {channels: {[channelID]: channel}},
+                    users: {currentUserId: 'user-id', profiles},
+                },
+            })}
+        >
+            <RawIntlProvider value={intl}>
+                <CallWidget
+                    {...props}
+                    channel={channel}
+                    channelDisplayName={channel.display_name}
+                    sessions={sessions}
+                    otherSessions={sessions.filter((s) => s.user_id !== 'user-id')}
+                    currentSession={sessions.find((s) => s.user_id === 'user-id')}
+                    profiles={profiles}
+                    currentUserProfile={profiles['user-id']}
+                    enableVideo={true}
+                />
+            </RawIntlProvider>
+        </Provider>,
+    );
+
+    beforeEach(() => {
+        window.callsClient = {
+            disconnect: jest.fn(),
+            channelID,
+            getSessionID: () => 'session-1',
+            getRemoteVoiceTracks: () => [],
+            getRemoteScreenStream: () => null,
+            getLocalScreenStream: () => null,
+            getRemoteVideoStreams: () => ({}),
+            on: jest.fn(),
+            off: jest.fn(),
+        } as unknown as (typeof window)['callsClient'];
+    });
+
+    afterEach(() => {
+        window.callsClient = undefined;
+    });
+
+    test('offers the camera button', () => {
+        renderWidget([stubSession('session-1', 'user-id'), stubSession('session-2', 'user-2')]);
+
+        expect(document.getElementById('video-start-stop')).toBeInTheDocument();
+    });
+
+    test('shows no video strip while every camera is off', () => {
+        renderWidget([stubSession('session-1', 'user-id'), stubSession('session-2', 'user-2')]);
+
+        expect(screen.queryByTestId('calls-widget-group-video-bar')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('calls-widget-middle-bar')).not.toBeInTheDocument();
+    });
+
+    test('shows a tile for each camera that is on', () => {
+        renderWidget([
+            stubSession('session-1', 'user-id', true),
+            stubSession('session-2', 'user-2', true),
+            stubSession('session-3', 'user-3'),
+        ]);
+
+        expect(screen.getByTestId('calls-widget-group-video-bar')).toBeInTheDocument();
+        expect(screen.getAllByTestId('calls-widget-group-video-self')).toHaveLength(1);
+        expect(screen.getAllByTestId('calls-widget-group-video-other')).toHaveLength(1);
     });
 });

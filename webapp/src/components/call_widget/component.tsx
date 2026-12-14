@@ -167,6 +167,7 @@ interface State {
     selfVideoStream: MediaStream | null,
     initializingSelfVideo: boolean,
     otherVideoStream: MediaStream | null,
+    remoteVideoStreams: Record<string, MediaStream>,
     currentAudioInputDevice?: MediaDeviceInfo | null,
     currentAudioOutputDevice?: MediaDeviceInfo | null,
     currentVideoInputDevice?: MediaDeviceInfo | null,
@@ -329,6 +330,7 @@ export default class CallWidget extends React.PureComponent<Props, State> {
             leaveMenuOpen: false,
             selfVideoStream: null,
             otherVideoStream: null,
+            remoteVideoStreams: {},
             initializingSelfVideo: false,
         };
         this.node = React.createRef();
@@ -537,11 +539,13 @@ export default class CallWidget extends React.PureComponent<Props, State> {
             });
         });
 
-        window.callsClient.on('remoteVideoStream', (stream: MediaStream) => {
-            this.setState({
+        window.callsClient.on('remoteVideoStream', (stream: MediaStream, senderSessionID?: string) => {
+            this.setState((prev) => ({
                 otherVideoStream: stream,
-            });
+                remoteVideoStreams: senderSessionID ? {...prev.remoteVideoStreams, [senderSessionID]: stream} : prev.remoteVideoStreams,
+            }));
         });
+        this.setState({remoteVideoStreams: window.callsClient.getRemoteVideoStreams()});
 
         window.callsClient.on('devicechange', (devices: MediaDevices, videoDevices: MediaDeviceInfo[]) => {
             const state = {} as State;
@@ -2368,6 +2372,73 @@ export default class CallWidget extends React.PureComponent<Props, State> {
         );
     };
 
+    // renderGroupVideoBar shows the cameras that are on in a group or channel
+    // call. The expanded view has the full grid.
+    renderGroupVideoBar = () => {
+        const maxTiles = 4;
+        const selfSession = this.props.currentSession;
+        const selfProfile = this.props.profiles[this.props.currentUserID] || this.props.currentUserProfile;
+        const videoSessions = this.props.otherSessions.filter((s) => s.video);
+        const showSelf = Boolean(selfSession?.video && selfProfile);
+        const shown = videoSessions.slice(0, showSelf ? maxTiles - 1 : maxTiles);
+        const overflow = videoSessions.length - shown.length;
+
+        if (!showSelf && shown.length === 0) {
+            return null;
+        }
+
+        return (
+            <div
+                style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    padding: '8px',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                }}
+                data-testid={'calls-widget-group-video-bar'}
+            >
+                {showSelf && selfSession &&
+                    <div style={{width: 'calc(50% - 4px)'}}>
+                        <CallsWidgetProfile
+                            videoStream={this.state.selfVideoStream}
+                            profile={selfProfile}
+                            isSpeaking={Boolean(selfSession.voice)}
+                            isMuted={!selfSession.unmuted}
+                            hasVideo={true}
+                            videoView={true}
+                            mirrorVideo={localStorage.getItem(STORAGE_CALLS_MIRROR_VIDEO_KEY) === 'true'}
+                            testID='calls-widget-group-video-self'
+                        />
+                    </div>
+                }
+                {shown.map((session) => this.props.profiles[session.user_id] && (
+                    <div
+                        key={session.session_id}
+                        style={{width: 'calc(50% - 4px)'}}
+                    >
+                        <CallsWidgetProfile
+                            videoStream={this.state.remoteVideoStreams[session.session_id] || null}
+                            profile={this.props.profiles[session.user_id]}
+                            isSpeaking={Boolean(session.voice)}
+                            isMuted={!session.unmuted}
+                            hasVideo={true}
+                            videoView={true}
+                            mirrorVideo={false}
+                            testID='calls-widget-group-video-other'
+                        />
+                    </div>
+                ))}
+                {overflow > 0 &&
+                    <span style={{fontSize: '11px', color: 'rgba(var(--center-channel-color-rgb), 0.64)'}}>
+                        {this.props.intl.formatMessage({defaultMessage: '+{count} more in the expanded view'}, {count: overflow})}
+                    </span>
+                }
+            </div>
+        );
+    };
+
     renderMiddleBar = () => {
         return (
             <div
@@ -2397,6 +2468,10 @@ export default class CallWidget extends React.PureComponent<Props, State> {
         const noVideoInputDevices = this.state.alerts.missingVideoInput.active;
 
         const MuteIcon = this.isMuted() && !noInputDevices && !noAudioPermissions ? MutedIcon : UnmutedIcon;
+
+        // The two-person video layout is for DMs; group and channel calls keep
+        // the regular top bar and show a strip of the cameras that are on.
+        const useVideoLayout = this.props.enableVideo && isDMChannel(this.props.channel);
 
         let muteTooltipText = this.isMuted() ? formatMessage({defaultMessage: 'Unmute'}) : formatMessage({defaultMessage: 'Mute'});
         let muteTooltipSubtext = '';
@@ -2496,7 +2571,7 @@ export default class CallWidget extends React.PureComponent<Props, State> {
 
                 <div style={this.style.frame}>
 
-                    {!this.props.enableVideo &&
+                    {!useVideoLayout &&
                         <div
                             style={this.style.topBar}
                             // eslint-disable-next-line no-undefined
@@ -2539,18 +2614,20 @@ export default class CallWidget extends React.PureComponent<Props, State> {
                         </div>
                     }
 
-                    {this.props.enableVideo && this.renderTopBar() }
+                    {useVideoLayout && this.renderTopBar() }
 
                     {/* {shouldRenderVideoContainer && this.renderVideoContainer()} */}
 
-                    {this.props.enableVideo && this.renderMiddleBar() }
+                    {useVideoLayout && this.renderMiddleBar() }
+
+                    {this.props.enableVideo && !isDMChannel(this.props.channel) && this.renderGroupVideoBar()}
 
                     <div
                         className='calls-widget-bottom-bar'
                         style={this.style.bottomBar}
                     >
 
-                        {!isDMChannel(this.props.channel) && (
+                        {(
                             <WidgetButton
                                 id='calls-widget-participants-button'
                                 ariaLabel={showParticipantsListLabel}
